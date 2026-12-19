@@ -48,18 +48,35 @@ jobs:
           zip -qry GitPocket.ipa Payload
           ls -lh GitPocket.ipa
 
-      - name: Upload artifact
+      - name: Package full zip (source + IPA)
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/bundle" "$RUNNER_TEMP/GitPocket.zip"
+          mkdir -p "$RUNNER_TEMP/bundle/GitPocket"
+          cd "$GITHUB_WORKSPACE"
+          git archive --format=tar HEAD | tar -x -C "$RUNNER_TEMP/bundle/GitPocket"
+          cp "$RUNNER_TEMP/GitPocket.ipa" "$RUNNER_TEMP/bundle/GitPocket/GitPocket.ipa"
+          cd "$RUNNER_TEMP/bundle"
+          zip -qry "$RUNNER_TEMP/GitPocket.zip" GitPocket
+          ls -lh "$RUNNER_TEMP/GitPocket.zip"
+
+      - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: GitPocket-ipa
-          path: ${{ runner.temp }}/GitPocket.ipa
+          name: GitPocket-files
+          path: |
+            ${{ runner.temp }}/GitPocket.ipa
+            ${{ runner.temp }}/GitPocket.zip
 
       - name: Publish latest release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          NOTES="IPA و زیپ کامل GitPocket، ساخته‌شده از آخرین تغییرات main"
           if ! gh release view latest >/dev/null 2>&1; then
-            gh release create latest --title "آخرین نسخه GitPocket" --notes "IPA بدون امضای GitPocket، ساخته‌شده از آخرین تغییرات main"
+            gh release create latest --title "آخرین نسخه GitPocket" --notes "$NOTES"
+          else
+            gh release edit latest --notes "$NOTES"
           fi
-          gh release upload latest "$RUNNER_TEMP/GitPocket.ipa" --clobber
+          gh release upload latest "$RUNNER_TEMP/GitPocket.ipa" "$RUNNER_TEMP/GitPocket.zip" --clobber
