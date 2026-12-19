@@ -1,0 +1,65 @@
+name: Build iOS IPA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show Xcode
+        run: xcodebuild -version
+
+      - name: Build unsigned archive
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project GitPocket.xcodeproj \
+            -scheme GitPocket \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/GitPocket.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            archive
+
+      - name: Package IPA
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          rm -rf Payload GitPocket.ipa
+          mkdir Payload
+          cp -R GitPocket.xcarchive/Products/Applications/GitPocket.app Payload/
+          zip -qry GitPocket.ipa Payload
+          ls -lh GitPocket.ipa
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GitPocket-ipa
+          path: ${{ runner.temp }}/GitPocket.ipa
+
+      - name: Publish latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! gh release view latest >/dev/null 2>&1; then
+            gh release create latest --title "آخرین نسخه GitPocket" --notes "IPA بدون امضای GitPocket، ساخته‌شده از آخرین تغییرات main"
+          fi
+          gh release upload latest "$RUNNER_TEMP/GitPocket.ipa" --clobber
